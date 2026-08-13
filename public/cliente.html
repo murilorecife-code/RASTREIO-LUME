@@ -30,6 +30,9 @@
   .empty{text-align:center;color:var(--muted);padding:30px 10px}
   .empty .big{font-size:38px;margin-bottom:10px}
   .warn{background:#fff7ed;border:1px solid #ffedd5;color:#9a3412;font-size:12px;padding:8px 10px;border-radius:10px;margin-bottom:10px}
+  .vipbanner{display:block;text-decoration:none;background:#fff7ed;border:1px solid #ffedd5;color:#9a3412;font-size:13px;font-weight:700;text-align:center;padding:10px 12px;border-radius:12px;margin-top:12px}
+  .vipbanner.destaque{background:linear-gradient(135deg,#ff6b35,#e2551f);color:#fff;border:none;padding:16px;font-size:14px;margin-top:16px;box-shadow:0 4px 10px rgba(255,107,53,.3)}
+  .vipbanner.destaque small{display:block;font-weight:500;opacity:.9;margin-top:3px;font-size:12px}
 </style>
 </head>
 <body>
@@ -47,6 +50,25 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+// ---- ação de marketing: convite pro grupo VIP no WhatsApp ----
+// Troque o link abaixo pelo link de convite real do seu grupo/comunidade.
+// Enquanto estiver com o texto de exemplo, o banner fica escondido sozinho
+// (assim não corre o risco de mostrar um link quebrado pra cliente real).
+const LINK_GRUPO_VIP = 'https://chat.whatsapp.com/COLOQUE_SEU_LINK_AQUI';
+
+function bannerVip(destaque){
+  if(!LINK_GRUPO_VIP || LINK_GRUPO_VIP.includes('COLOQUE_SEU_LINK_AQUI')) return '';
+  if(destaque){
+    return `<a href="${LINK_GRUPO_VIP}" target="_blank" rel="noopener" class="vipbanner destaque">
+      🎁 Entre no grupo VIP
+      <small>e receba ações exclusivas em primeira mão</small>
+    </a>`;
+  }
+  return `<a href="${LINK_GRUPO_VIP}" target="_blank" rel="noopener" class="vipbanner">
+    🎁 Entre no grupo VIP e receba ações exclusivas
+  </a>`;
+}
+
 const params = new URLSearchParams(location.search);
 const code = params.get('code');
 const card = document.getElementById('statusCard');
@@ -131,7 +153,8 @@ function render(data){
         <li class="done"><span class="dot">✓</span> Pedido confirmado</li>
         <li class="done"><span class="dot">✓</span> Saiu para entrega</li>
         <li class="done"><span class="dot">✓</span> Entregue</li>
-      </ul>`;
+      </ul>
+      ${bannerVip(true)}`;
     return;
   }
 
@@ -143,7 +166,8 @@ function render(data){
         Olá, <b>${data.nome}</b>! Aguardando o motoboy ativar o GPS...
       </div>
       <p class="muted" style="text-align:center">📍 ${data.enderecoTexto}</p>
-      <p class="muted" style="text-align:center">Isso pode demorar um pouco mais se ele estiver em ambiente fechado.</p>`;
+      <p class="muted" style="text-align:center">Isso pode demorar um pouco mais se ele estiver em ambiente fechado.</p>
+      ${bannerVip()}`;
     return;
   }
 
@@ -170,7 +194,8 @@ function render(data){
         <li class="done"><span class="dot">✓</span> Pedido confirmado</li>
         <li class="current"><span class="dot">●</span> A caminho (GPS ao vivo)</li>
         <li><span class="dot"></span> Entregue</li>
-      </ul>`;
+      </ul>
+      ${bannerVip()}`;
 
     map = L.map('map');
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {

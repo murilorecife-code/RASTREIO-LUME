@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>App do Motoboy · Rastreio GPS</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1f2430; --muted:#6b7280;
+    --orange:#ff6b35; --orange-dark:#e2551f; --green:#22c55e; --green-dark:#16a34a;
+    --line:#e5e7eb; --wa:#25d366; --red:#ef4444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  .topbar{background:var(--ink);color:#fff;padding:14px 20px;font-weight:700;display:flex;align-items:center;gap:8px}
+  main{max-width:460px;margin:0 auto;padding:20px 16px 60px}
+  .card{background:var(--card);border-radius:16px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:16px}
+  h2{font-size:16px;margin:0 0 14px}
+  label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 4px}
+  input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;background:#fafafa}
+  input:focus{outline:2px solid var(--orange);background:#fff}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:13px 16px;border:none;border-radius:12px;font-size:14px;font-weight:700;cursor:pointer;margin-top:10px}
+  .btn-primary{background:var(--orange);color:#fff}
+  .btn-wa{background:var(--wa);color:#fff}
+  .btn-success{background:var(--green);color:#fff}
+  .btn-ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  .muted{color:var(--muted);font-size:12px}
+  .hint{background:#fff7ed;border:1px solid #ffedd5;color:#9a3412;font-size:12px;padding:10px 12px;border-radius:10px;margin-bottom:16px}
+  .err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px;padding:10px 12px;border-radius:10px;margin-top:10px}
+  .linkbox{display:flex;gap:6px;align-items:center;background:#f8fafc;border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:12px;word-break:break-all;color:#334155;margin-bottom:10px}
+  .copybtn{flex-shrink:0;border:none;background:var(--ink);color:#fff;border-radius:8px;padding:6px 10px;font-size:11px;cursor:pointer}
+  .gpsbox{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;font-size:12px;color:#166534;margin-top:10px}
+  .gpsbox.off{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+  .success{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:18px;text-align:center}
+  .success .big{font-size:38px}
+</style>
+</head>
+<body>
+
+<div class="topbar">📦 App do Motoboy — Rastreio GPS real</div>
+
+<main>
+  <div class="hint">Esta página envia sua localização de verdade enquanto estiver aberta. Mantenha-a em primeiro plano durante a entrega para o rastreio funcionar sem interrupção.</div>
+
+  <div class="card" id="formCard">
+    <h2>📦 Novo pedido</h2>
+    <label>Número do pedido</label>
+    <input id="inPedido" placeholder="Ex: 1042">
+    <label>Nome da cliente</label>
+    <input id="inNome" placeholder="Ex: Ana Souza">
+    <label>WhatsApp da cliente (com DDD)</label>
+    <input id="inTelefone" placeholder="Ex: 11 91234-5678">
+    <label>Rua</label>
+    <input id="inRua" placeholder="Ex: Rua das Flores">
+    <div class="row">
+      <div><label>Número</label><input id="inNumero" placeholder="Ex: 245"></div>
+      <div><label>Bairro</label><input id="inBairro" placeholder="Ex: Jardim América"></div>
+    </div>
+    <div class="row">
+      <div><label>Cidade</label><input id="inCidade" placeholder="Ex: Recife"></div>
+      <div><label>Complemento</label><input id="inComplemento" placeholder="Ex: Apto 32"></div>
+    </div>
+    <label>Ponto de referência</label>
+    <input id="inReferencia" placeholder="Ex: Portão azul">
+    <button class="btn btn-primary" id="btnSair">🛵 Saí do depósito</button>
+    <div id="formErr"></div>
+  </div>
+
+  <div class="card" id="tripCard" style="display:none">
+    <h2>🚴 Entrega em andamento — Pedido #<span id="tripPedido"></span></h2>
+    <div class="muted" id="tripCliente"></div>
+
+    <div class="linkbox">
+      <span id="linkTexto"></span>
+      <button class="copybtn" onclick="copiarLink()">Copiar</button>
+    </div>
+    <button class="btn btn-wa" onclick="enviarLinkWhats()">📤 Enviar link ao cliente (WhatsApp)</button>
+
+    <div class="gpsbox" id="gpsStatus">📡 Aguardando permissão de localização...</div>
+
+    <button class="btn btn-success" id="btnEntregar">✅ Marcar como entregue</button>
+  </div>
+
+  <div class="card" id="doneCard" style="display:none">
+    <div class="success">
+      <div class="big">🎉</div>
+      <h3>Entrega concluída</h3>
+      <p class="muted">Rastreio encerrado.</p>
+    </div>
+    <button class="btn btn-ghost" onclick="location.reload()">🔄 Novo pedido</button>
+  </div>
+</main>
+
+<script>
+let code = null, telefone = null, nome = null, watchId = null, pingCount = 0;
+
+function normalizePhone(v){
+  let digits = (v||'').replace(/\D/g,'');
+  if(digits.length>0 && digits.length<=11) digits = '55'+digits;
+  return digits;
+}
+
+document.getElementById('btnSair').addEventListener('click', async () => {
+  const pedido = document.getElementById('inPedido').value.trim();
+  nome = document.getElementById('inNome').value.trim();
+  const tel = document.getElementById('inTelefone').value.trim();
+  const rua = document.getElementById('inRua').value.trim();
+  const numero = document.getElementById('inNumero').value.trim();
+  const bairro = document.getElementById('inBairro').value.trim();
+  const cidade = document.getElementById('inCidade').value.trim();
+  const complemento = document.getElementById('inComplemento').value.trim();
+  const referencia = document.getElementById('inReferencia').value.trim();
+  const errBox = document.getElementById('formErr');
+  errBox.innerHTML = '';
+
+  if(!pedido || !nome || !tel || !rua || !numero || !bairro){
+    errBox.innerHTML = '<div class="err">Preencha número do pedido, nome, WhatsApp, rua, número e bairro.</div>';
+    return;
+  }
+  telefone = normalizePhone(tel);
+
+  let resp, data;
+  try{
+    resp = await fetch('/api/pedidos', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ pedido, nome, telefone: tel, rua, numero, bairro, cidade, complemento, referencia })
+    });
+    data = await resp.json();
+  }catch(e){
+    errBox.innerHTML = '<div class="err">Não consegui falar com o servidor. Verifique sua conexão.</div>';
+    return;
+  }
+  if(!resp.ok){
+    errBox.innerHTML = '<div class="err">'+(data.erro||'Erro ao criar pedido.')+'</div>';
+    return;
+  }
+
+  code = data.code;
+  document.getElementById('formCard').style.display = 'none';
+  document.getElementById('tripCard').style.display = '';
+  document.getElementById('tripPedido').textContent = code;
+  document.getElementById('tripCliente').textContent = 'Cliente: ' + nome + ' · ' + data.enderecoTexto;
+
+  const link = location.origin + '/cliente.html?code=' + encodeURIComponent(code);
+  document.getElementById('linkTexto').textContent = link;
+
+  iniciarGPS();
+  enviarLinkWhats(); // já deixa pronto pra reenviar; envio inicial também aberto automaticamente
+});
+
+function iniciarGPS(){
+  const gpsBox = document.getElementById('gpsStatus');
+  if(!('geolocation' in navigator)){
+    gpsBox.className = 'gpsbox off';
+    gpsBox.textContent = '⚠️ Este navegador não suporta GPS.';
+    return;
+  }
+  watchId = navigator.geolocation.watchPosition(async (pos) => {
+    pingCount++;
+    const { latitude, longitude, accuracy } = pos.coords;
+    gpsBox.className = 'gpsbox';
+    gpsBox.textContent = '📡 Localização ativa · última atualização agora · precisão ~' + Math.round(accuracy) + 'm · ' + pingCount + ' envio(s)';
+    try{
+      await fetch('/api/pedidos/' + encodeURIComponent(code) + '/localizacao', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ lat: latitude, lng: longitude, accuracy })
+      });
+    }catch(e){ /* tenta de novo no próximo ping */ }
+  }, (err) => {
+    gpsBox.className = 'gpsbox off';
+    if(err.code === err.PERMISSION_DENIED){
+      gpsBox.textContent = '⚠️ Permissão de localização negada. Ative o GPS nas configurações do navegador para o rastreio funcionar.';
+    } else {
+      gpsBox.textContent = '⚠️ Não foi possível obter sua localização (' + err.message + ').';
+    }
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+}
+
+function copiarLink(){
+  const txt = document.getElementById('linkTexto').textContent;
+  const ta = document.createElement('textarea');
+  ta.value = txt; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  document.body.removeChild(ta);
+}
+
+function enviarLinkWhats(){
+  const link = location.origin + '/cliente.html?code=' + encodeURIComponent(code);
+  const msg = 'Oi ' + nome + '! 🛵 Seu pedido acabou de sair para entrega.\n\nAcompanhe em tempo real: ' + link + '\n\nQualquer coisa, é só chamar por aqui!\n\nPedido #' + code;
+  window.open('https://wa.me/' + telefone + '?text=' + encodeURIComponent(msg), '_blank');
+}
+
+document.getElementById('btnEntregar').addEventListener('click', async () => {
+  if(watchId !== null) navigator.geolocation.clearWatch(watchId);
+  try{
+    await fetch('/api/pedidos/' + encodeURIComponent(code) + '/entregar', { method: 'POST' });
+  }catch(e){}
+  const msg = 'Oi ' + nome + '! ✅ Seu pedido foi entregue agora. Muito obrigado pela preferência 😊 Qualquer dúvida, estamos à disposição!\n\nPedido #' + code;
+  window.open('https://wa.me/' + telefone + '?text=' + encodeURIComponent(msg), '_blank');
+  document.getElementById('tripCard').style.display = 'none';
+  document.getElementById('doneCard').style.display = '';
+});
+</script>
+</body>
+</html>

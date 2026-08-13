@@ -51,6 +51,17 @@ const params = new URLSearchParams(location.search);
 const code = params.get('code');
 const card = document.getElementById('statusCard');
 let map = null, motoMarker = null, clientMarker = null, trilhaLine = null, poller = null;
+let falhasSeguidas = 0;
+let ultimoDataOk = null;
+let trackingViewReady = false; // true depois que a caixinha do mapa foi montada uma vez
+
+// sempre que o card deixa de mostrar o mapa (tela de erro/vazia/entregue),
+// zera as referências do Leaflet — senão o próximo render tenta reaproveitar
+// um mapa preso a um <div> que já não existe mais na página.
+function resetarMapaRefs(){
+  map = null; motoMarker = null; clientMarker = null; trilhaLine = null;
+  trackingViewReady = false;
+}
 
 function iconEmoji(emoji, size){
   return L.divIcon({ html: '<div style="font-size:'+size+'px;line-height:1;transform:translate(-50%,-70%)">'+emoji+'</div>', className: '', iconSize: [0,0] });
@@ -68,27 +79,48 @@ function fmtDuracao(seg){
 async function carregar(){
   if(!code){
     card.innerHTML = '<div class="empty"><div class="big">⚠️</div>Link inválido — nenhum pedido informado.</div>';
+    resetarMapaRefs();
+    if(poller) clearInterval(poller);
     return;
   }
   let resp, data;
   try{
-    resp = await fetch('/api/pedidos/' + encodeURIComponent(code));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try{
+      resp = await fetch('/api/pedidos/' + encodeURIComponent(code), { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     data = await resp.json();
   }catch(e){
-    card.innerHTML = '<div class="empty"><div class="big">⚠️</div>Não consegui falar com o servidor.</div>';
+    falhasSeguidas++;
+    // só mostra a tela de erro depois de algumas falhas seguidas (uma falha
+    // isolada é normal — servidor gratuito acordando, rede instável etc.)
+    // e, se já tínhamos um mapa funcionando, mantém ele na tela em vez de
+    // sumir com tudo — só tenta de novo silenciosamente no próximo ciclo.
+    if(falhasSeguidas >= 3 || !ultimoDataOk){
+      card.innerHTML = '<div class="empty"><div class="big">⚠️</div>Sem conexão com o servidor no momento. Tentando de novo automaticamente...</div>';
+      resetarMapaRefs();
+    }
     return;
   }
   if(!resp.ok){
+    falhasSeguidas++;
     card.innerHTML = '<div class="empty"><div class="big">⚠️</div>'+(data.erro||'Pedido não encontrado.')+'</div>';
+    resetarMapaRefs();
     if(poller) clearInterval(poller);
     return;
   }
+  falhasSeguidas = 0;
+  ultimoDataOk = data;
   render(data);
 }
 
 function render(data){
   if(data.delivered){
     if(poller) clearInterval(poller);
+    resetarMapaRefs();
     card.innerHTML = `
       <div class="success">
         <div class="big">✅</div>
@@ -104,16 +136,18 @@ function render(data){
   }
 
   if(!data.ultimaPos){
+    resetarMapaRefs();
     card.innerHTML = `
       <div class="empty">
         <div class="big">📦</div>
         Olá, <b>${data.nome}</b>! Aguardando o motoboy ativar o GPS...
       </div>
-      <p class="muted" style="text-align:center">📍 ${data.enderecoTexto}</p>`;
+      <p class="muted" style="text-align:center">📍 ${data.enderecoTexto}</p>
+      <p class="muted" style="text-align:center">Isso pode demorar um pouco mais se ele estiver em ambiente fechado.</p>`;
     return;
   }
 
-  // monta o card com mapa (só recria o container de mapa se ainda não existe)
+  // monta a caixinha de ETA (isso pode mudar a cada consulta)
   let etaHtml = '<div class="eta-label">calculando tempo estimado...</div>';
   if(data.rota){
     etaHtml = `<div class="eta">⏱️ ${fmtDuracao(data.rota.duracaoSegundos)}</div>
@@ -122,27 +156,36 @@ function render(data){
     etaHtml = '<div class="warn">Não consegui localizar seu endereço no mapa automaticamente, mas a posição do motoboy está sendo exibida em tempo real.</div>';
   }
 
-  const alreadyHasMap = document.getElementById('map');
-  card.innerHTML = `
-    <p style="margin:0 0 2px;font-size:15px">Olá, <b>${data.nome}</b> 👋</p>
-    <p class="muted" style="margin:0 0 10px">Pedido #${data.code} está a caminho de ${data.enderecoTexto}${data.complemento? ' ('+data.complemento+')':''}.</p>
-    ${etaHtml}
-    <div id="map"></div>
-    <ul class="steps">
-      <li class="done"><span class="dot">✓</span> Pedido confirmado</li>
-      <li class="current"><span class="dot">●</span> A caminho (GPS ao vivo)</li>
-      <li><span class="dot"></span> Entregue</li>
-    </ul>`;
+  // IMPORTANTE: só desenha a caixinha (e o <div id="map">) UMA VEZ. Nas
+  // atualizações seguintes, só mexemos no conteúdo de dentro dela (texto do
+  // ETA e posição dos marcadores) — nunca recriamos o card.innerHTML aqui,
+  // senão o mapa perde a referência ao elemento e fica cinza/vazio.
+  if(!trackingViewReady){
+    card.innerHTML = `
+      <p style="margin:0 0 2px;font-size:15px">Olá, <b>${data.nome}</b> 👋</p>
+      <p class="muted" style="margin:0 0 10px">Pedido #${data.code} está a caminho de ${data.enderecoTexto}${data.complemento? ' ('+data.complemento+')':''}.</p>
+      <div id="etaBox"></div>
+      <div id="map"></div>
+      <ul class="steps">
+        <li class="done"><span class="dot">✓</span> Pedido confirmado</li>
+        <li class="current"><span class="dot">●</span> A caminho (GPS ao vivo)</li>
+        <li><span class="dot"></span> Entregue</li>
+      </ul>`;
 
-  if(!map){
     map = L.map('map');
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap',
       maxZoom: 19
     }).addTo(map);
+
+    trackingViewReady = true;
   }
 
+  const etaBox = document.getElementById('etaBox');
+  if(etaBox) etaBox.innerHTML = etaHtml;
+
   const motoLatLng = [data.ultimaPos.lat, data.ultimaPos.lng];
+  const primeiraPosicao = !motoMarker;
   if(!motoMarker){
     motoMarker = L.marker(motoLatLng, { icon: iconEmoji('🏍️', 26) }).addTo(map);
   } else {
@@ -169,10 +212,15 @@ function render(data){
     bounds.push(clientLatLng);
   }
 
-  if(bounds.length > 1){
-    map.fitBounds(bounds, { padding: [30,30] });
-  } else {
-    map.setView(motoLatLng, 15);
+  // só re-enquadra o mapa automaticamente na primeira posição recebida —
+  // depois disso deixa a cliente livre pra arrastar/dar zoom sem o mapa
+  // ficar "puxando" a visão de volta a cada atualização.
+  if(primeiraPosicao){
+    if(bounds.length > 1){
+      map.fitBounds(bounds, { padding: [30,30] });
+    } else {
+      map.setView(motoLatLng, 15);
+    }
   }
   map.invalidateSize();
 }

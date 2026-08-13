@@ -151,6 +151,9 @@ document.getElementById('btnSair').addEventListener('click', async () => {
   enviarLinkWhats(); // já deixa pronto pra reenviar; envio inicial também aberto automaticamente
 });
 
+let gpsErrosSeguidos = 0;
+let usandoAltaPrecisao = true;
+
 function iniciarGPS(){
   const gpsBox = document.getElementById('gpsStatus');
   if(!('geolocation' in navigator)){
@@ -158,7 +161,17 @@ function iniciarGPS(){
     gpsBox.textContent = '⚠️ Este navegador não suporta GPS.';
     return;
   }
+  gpsErrosSeguidos = 0;
+  usandoAltaPrecisao = true;
+  observarPosicao();
+}
+
+function observarPosicao(){
+  const gpsBox = document.getElementById('gpsStatus');
+  if(watchId !== null) navigator.geolocation.clearWatch(watchId);
+
   watchId = navigator.geolocation.watchPosition(async (pos) => {
+    gpsErrosSeguidos = 0;
     pingCount++;
     const { latitude, longitude, accuracy } = pos.coords;
     gpsBox.className = 'gpsbox';
@@ -169,15 +182,32 @@ function iniciarGPS(){
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ lat: latitude, lng: longitude, accuracy })
       });
-    }catch(e){ /* tenta de novo no próximo ping */ }
+    }catch(e){ /* tenta de novo no próximo ping, sem interromper o GPS */ }
   }, (err) => {
-    gpsBox.className = 'gpsbox off';
     if(err.code === err.PERMISSION_DENIED){
+      gpsBox.className = 'gpsbox off';
       gpsBox.textContent = '⚠️ Permissão de localização negada. Ative o GPS nas configurações do navegador para o rastreio funcionar.';
-    } else {
-      gpsBox.textContent = '⚠️ Não foi possível obter sua localização (' + err.message + ').';
+      return; // sem permissão não adianta tentar de novo sozinho
     }
-  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+
+    // TIMEOUT ou POSITION_UNAVAILABLE: muito comum em ambiente fechado, onde
+    // o sinal de satélite é fraco. Não é um erro grave — o navegador continua
+    // tentando sozinho. Só avisamos, sem alarmar, e após algumas tentativas
+    // trocamos para localização por Wi-Fi/rede (menos precisa, mas funciona
+    // melhor dentro de prédios) em vez de insistir só no GPS por satélite.
+    gpsErrosSeguidos++;
+    gpsBox.className = 'gpsbox';
+    gpsBox.textContent = '🔎 Procurando sinal de localização... (pode demorar mais em ambientes fechados — continua tentando automaticamente)';
+
+    if(gpsErrosSeguidos >= 3 && usandoAltaPrecisao){
+      usandoAltaPrecisao = false;
+      observarPosicao(); // reinicia com precisão mais leve (Wi-Fi/rede)
+    }
+  }, {
+    enableHighAccuracy: usandoAltaPrecisao,
+    maximumAge: 10000,
+    timeout: usandoAltaPrecisao ? 25000 : 20000
+  });
 }
 
 function copiarLink(){
